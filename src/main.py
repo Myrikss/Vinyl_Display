@@ -28,9 +28,15 @@ async def recognition_worker(display: NowPlayingDisplay, recognizer: MusicRecogn
         try:
             track = await recognizer.identify(wav_bytes)
             if track and track["key"] != last_track_key:
-                last_track_key = track["key"]
-                cover = await recognizer.fetch_cover_image(track["cover_url"])
-                display.update_track(track["title"], track["artist"], cover)
+                cover_url = track.get("cover_url")
+                cover_pil = (
+                    await recognizer.fetch_cover_image(cover_url)
+                    if cover_url
+                    else None
+                )
+                display.update_track(track["title"], track["artist"], cover_pil)
+                if cover_pil is not None:
+                    last_track_key = track["key"]
         except Exception as e:
             print(f"Recognition error: {e}")
 
@@ -50,9 +56,7 @@ async def main():
         dt = clock.tick(30) / 1000.0
 
         for event in pygame.event.get():
-            if event.type == pygame.QUIT:
-                running = False
-            elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            if display.handle_event(event):
                 running = False
 
         display.update(dt)
@@ -60,6 +64,10 @@ async def main():
         await asyncio.sleep(0)
 
     worker_task.cancel()
+    try:
+        await worker_task
+    except asyncio.CancelledError:
+        pass
     pygame.quit()
 
 
