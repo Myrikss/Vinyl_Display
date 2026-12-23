@@ -13,6 +13,9 @@ class NowPlayingDisplay:
 
         self.font_title = pygame.font.SysFont("georgia,timesnewroman,dejavuserif", 24, bold=True)
         self.font_artist = pygame.font.SysFont("helveticaneue,arial,dejavusans", 12, bold=True)
+        self.font_info_icon = pygame.font.SysFont("georgia,timesnewroman,dejavuserif", 13, bold=True)
+        self.font_info_label = pygame.font.SysFont("helveticaneue,arial,dejavusans", 11, bold=True)
+        self.font_info_value = pygame.font.SysFont("georgia,timesnewroman,dejavuserif", 16)
 
         self.bg_surface: pygame.Surface | None = None
         self.cover_surface: pygame.Surface | None = None
@@ -26,6 +29,18 @@ class NowPlayingDisplay:
         margin = 14
         self.toggle_rect = pygame.Rect(width - toggle_w - margin, margin, toggle_w, toggle_h)
         self.view_mode = "vinyl"  # "vinyl" (spinning disc) | "cover" (static album art)
+
+        # Bottom-right info button (matching toggle scale)
+        self.info_radius = 10
+        self.info_center = (width - margin - self.info_radius, height - margin - self.info_radius)
+        self.info_rect = pygame.Rect(
+            self.info_center[0] - self.info_radius,
+            self.info_center[1] - self.info_radius,
+            self.info_radius * 2,
+            self.info_radius * 2,
+        )
+        self.show_info = False
+        self.track_info: dict[str, str | None] = {}
 
         self.angle = 0.0
         self.is_spinning = False
@@ -43,10 +58,20 @@ class NowPlayingDisplay:
         if event.type == pygame.QUIT:
             return True
         if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            if self.show_info:
+                self.show_info = False
+                return False
             return True
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             if self.toggle_rect.collidepoint(event.pos):
                 self.toggle_view_mode()
+                return False
+            if self.info_rect.collidepoint(event.pos):
+                self.show_info = not self.show_info
+                return False
+            if self.show_info:
+                self.show_info = False
+                return False
         return False
 
     def _cover_tint_rgb(self, cover_pil: Image.Image | None) -> tuple[int, int, int]:
@@ -72,7 +97,6 @@ class NowPlayingDisplay:
         disc = Image.new("RGBA", (size, size), (0, 0, 0, 0))
         draw = ImageDraw.Draw(disc)
 
-        # Base disc with subtle sleeve-tinted edge
         draw.ellipse(
             (center - outer_radius, center - outer_radius, center + outer_radius, center + outer_radius),
             fill=(15, 15, 18, 255),
@@ -80,7 +104,6 @@ class NowPlayingDisplay:
             width=3,
         )
 
-        # Grooves carrying a soft color wash from the artwork
         for r in range(label_radius + 8, outer_radius - 6, 4):
             even = (r // 4) % 2 == 0
             rr = tint_r + (10 if even else 3)
@@ -92,7 +115,6 @@ class NowPlayingDisplay:
                 width=1,
             )
 
-        # Run-out groove ring
         runout_r = label_radius + 5
         draw.ellipse(
             (center - runout_r, center - runout_r, center + runout_r, center + runout_r),
@@ -100,7 +122,6 @@ class NowPlayingDisplay:
             width=2,
         )
 
-        # Balanced center label with full cover vibrancy
         label_diameter = label_radius * 2
         if cover_pil:
             art = cover_pil.resize((label_diameter, label_diameter), Image.Resampling.LANCZOS).convert("RGBA")
@@ -117,7 +138,6 @@ class NowPlayingDisplay:
             width=2,
         )
 
-        # Spindle hole cutout
         hole_mask = Image.new("L", (size, size), 255)
         ImageDraw.Draw(hole_mask).ellipse(
             (center - spindle_radius, center - spindle_radius, center + spindle_radius, center + spindle_radius),
@@ -151,9 +171,16 @@ class NowPlayingDisplay:
 
         return pygame.image.fromstring(sheen.tobytes(), sheen.size, "RGBA").convert_alpha()
 
-    def update_track(self, title: str, artist: str, cover_pil: Image.Image | None):
+    def update_track(
+        self,
+        title: str,
+        artist: str,
+        cover_pil: Image.Image | None,
+        info: dict[str, str | None] | None = None,
+    ):
         self.title = title
         self.artist = artist
+        self.track_info = info or {}
         self.is_spinning = True
 
         if cover_pil:
@@ -198,6 +225,55 @@ class NowPlayingDisplay:
         )
         pygame.draw.circle(self.screen, knob_color, (knob_x, self.toggle_rect.centery), knob_radius)
 
+    def _draw_info_button(self):
+        active = self.show_info
+        fill = (215, 202, 178) if active else (24, 24, 28)
+        border = (248, 246, 240) if active else (185, 170, 140)
+        text_color = (20, 20, 24) if active else (248, 246, 240)
+
+        pygame.draw.circle(self.screen, fill, self.info_center, self.info_radius)
+        pygame.draw.circle(self.screen, border, self.info_center, self.info_radius, width=1)
+
+        glyph = self.font_info_icon.render("i", True, text_color)
+        self.screen.blit(glyph, glyph.get_rect(center=(self.info_center[0], self.info_center[1] - 1)))
+
+    def _draw_info_overlay(self):
+        overlay = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+        overlay.fill((10, 10, 13, 195))
+        self.screen.blit(overlay, (0, 0))
+
+        card_w = int(self.width * 0.78)
+        card_h = int(self.height * 0.46)
+        card = pygame.Rect(
+            (self.width - card_w) // 2,
+            (self.height - card_h) // 2,
+            card_w,
+            card_h,
+        )
+        pygame.draw.rect(self.screen, (22, 22, 26), card, border_radius=12)
+        pygame.draw.rect(self.screen, (185, 170, 140), card, width=1, border_radius=12)
+
+        rows = [
+            ("TRACK", self.title),
+            ("ARTIST", self.artist),
+            ("ALBUM", self.track_info.get("album")),
+            ("LABEL", self.track_info.get("label")),
+            ("RELEASED", self.track_info.get("released")),
+            ("GENRE", self.track_info.get("genre")),
+        ]
+
+        y = card.top + 28
+        for label, value in rows:
+            if not value:
+                continue
+            lbl_surf = self.font_info_label.render(label, True, (185, 170, 140))
+            val_surf = self.font_info_value.render(self._truncate(str(value), 36), True, (248, 246, 240))
+            self.screen.blit(lbl_surf, (card.left + 26, y))
+            self.screen.blit(val_surf, (card.left + 26, y + 15))
+            y += 52
+            if y > card.bottom - 38:
+                break
+
     def render(self):
         if self.bg_surface:
             self.screen.blit(self.bg_surface, (0, 0))
@@ -238,4 +314,9 @@ class NowPlayingDisplay:
         self.screen.blit(artist_surf, artist_surf.get_rect(center=artist_pos))
 
         self._draw_toggle_button()
+        self._draw_info_button()
+
+        if self.show_info:
+            self._draw_info_overlay()
+
         pygame.display.flip()

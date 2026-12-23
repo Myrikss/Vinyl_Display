@@ -34,7 +34,13 @@ async def recognition_worker(display: NowPlayingDisplay, recognizer: MusicRecogn
                     if cover_url
                     else None
                 )
-                display.update_track(track["title"], track["artist"], cover_pil)
+                info = {
+                    "album": track.get("album"),
+                    "label": track.get("label"),
+                    "released": track.get("released"),
+                    "genre": track.get("genre"),
+                }
+                display.update_track(track["title"], track["artist"], cover_pil, info=info)
                 if cover_pil is not None:
                     last_track_key = track["key"]
         except Exception as e:

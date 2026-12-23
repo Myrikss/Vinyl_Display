@@ -18,18 +18,30 @@ class MusicRecognizer:
         cover_url = images.get("coverarthq") or images.get("coverart")
 
         album = None
+        label = None
+        released = None
+
         for section in track.get("sections", []):
             if section.get("type") == "SONG":
                 for meta in section.get("metadata", []):
-                    if meta.get("title") == "Album":
+                    meta_title = meta.get("title")
+                    if meta_title == "Album":
                         album = meta.get("text")
-                        break
+                    elif meta_title == "Label":
+                        label = meta.get("text")
+                    elif meta_title in ("Released", "Release Date"):
+                        released = meta.get("text")
+
+        genre = (track.get("genres") or {}).get("primary")
 
         return {
             "key": track.get("key"),
             "title": track.get("title", "Unknown Track"),
             "artist": track.get("subtitle", "Unknown Artist"),
             "album": album,
+            "label": label,
+            "released": released,
+            "genre": genre,
             "cover_url": cover_url,
         }
 
